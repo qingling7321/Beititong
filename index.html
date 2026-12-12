@@ -162,6 +162,12 @@ a{color:var(--primary);text-decoration:none}
 .opt.wrong{border-color:var(--red);background:var(--red-l)}
 .opt.wrong .k{background:var(--red);color:#fff}
 .opt.dim{opacity:.62}
+.opt-all{border-style:dashed;background:transparent;margin-top:9px;padding-top:9px;padding-bottom:9px}
+.opt-all .k{background:var(--bg);color:var(--t3);font-size:11px;font-weight:700}
+.opt-all .t{color:var(--t2);font-size:14px}
+.opt-all.sel{border-color:var(--primary);background:var(--primary-l)}
+.opt-all.sel .k{background:var(--primary);color:#fff}
+.opt-all.sel .t{color:var(--primary)}
 
 /* ---------- answer panel ---------- */
 .ans{margin-top:16px;border-radius:14px;padding:14px;background:var(--card);
@@ -1205,6 +1211,12 @@ function vPractice() {
       } else if (picked) cls += ' sel';
       return '<div class="' + cls + '" data-act="pick" data-k="' + o.k + '"><div class="k">' + o.k + '</div><div class="t">' + esc(o.t) + '</div></div>';
     }).join('') + '</div>';
+    if (q.type === 'multi' && !revealed) {
+      const allK = q.options.map(o => o.k);
+      const isAll = allK.every(k => ui.picked.indexOf(k) >= 0);
+      body += '<div class="opt opt-all' + (isAll ? ' sel' : '') + '" data-act="pickAll">' +
+        '<div class="k">全</div><div class="t">' + (isAll ? '取消全选' : '全选') + '</div></div>';
+    }
   } else if (q.type === 'judge') {
     const opts = [{ k: '对', t: '正确' }, { k: '错', t: '错误' }];
     body = '<div class="opts">' + opts.map(o => {
@@ -1412,6 +1424,12 @@ function vMe() {
     [[15, '小'], [16, '标准'], [18, '大']].map(x => '<span data-act="setFont" data-v="' + x[0] + '" style="padding:4px 10px;border-radius:8px;' + (fs === x[0] ? 'background:var(--primary);color:#fff' : 'background:var(--bg)') + '">' + x[1] + '</span>').join('') + '</div></div>' +
     '<div class="row" data-act="toggleAuto"><div class="i">' + ICON.bolt + '</div><div class="l">答对后自动下一题</div><div class="switch ' + (S.set.autoNext ? 'on' : '') + '"></div></div>' +
     '</div></div>' +
+    '<div class="sec"><div class="sec-h"><div class="sec-t">分享与下载</div><div class="sec-s">发给同学 · 存到手机</div></div><div class="card">' +
+    '<div class="row" data-act="shareApp"><div class="i">🔗</div><div class="l">把背题通分享给同学</div><div class="r">链接</div></div>' +
+    (window.BTAndroid ? '' :
+      '<div class="row" data-act="downloadApk"><div class="i">📥</div><div class="l">下载安卓安装包</div><div class="r">APK · 918KB</div></div>') +
+    '<div class="row" data-act="pickShareBank"><div class="i">📤</div><div class="l">分享题库给同学</div><div class="r">' + (S.banks.length ? S.banks.length + ' 个题库' : '先导入题库') + '</div></div>' +
+    '</div></div>' +
     '<div class="sec"><div class="sec-h"><div class="sec-t">数据</div></div><div class="card">' +
     '<div class="row" data-act="exportAll"><div class="i">' + ICON.down + '</div><div class="l">导出全部数据</div><div class="r">JSON 备份</div></div>' +
     '<div class="row" data-act="importAll"><div class="i">' + ICON.up + '</div><div class="l">从备份恢复</div><div class="r">覆盖当前</div></div>' +
@@ -1430,7 +1448,7 @@ function vMe() {
     '<b style="color:var(--t1)">安卓</b>：用 Chrome / 夸克 / 系统浏览器打开 → 右上角菜单 →「添加到主屏幕」或「安装应用」。<br><br>' +
     '装到桌面后就是一个独立图标，打开几乎没有浏览器边框，题库和进度都还在。</div></div></div>' +
     '<div class="sec"><div class="card"><div class="note">所有题目和做题记录只保存在这台设备的浏览器里，不上传任何服务器。换手机或清理浏览器数据会丢失，重要题库请定期用上面的「导出全部数据」备份。</div></div></div>' +
-    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.2 · 文档一键生成题库</div>' +
+    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.3 · 文档一键生成题库</div>' +
     '</div>';
 }
 
@@ -1576,6 +1594,7 @@ const ACT = {
     if (!b) return;
     openSheet('<div class="sheet-bar"></div><div class="sheet-h"><span>' + esc(b.name) + '</span><span class="note">' + b.qs.length + ' 题</span></div>' +
       '<div class="mi" data-act="renameBank" data-id="' + b.id + '"><span class="i">✏️</span>重命名题库</div>' +
+      '<div class="mi" data-act="shareBank" data-id="' + b.id + '"><span class="i">📨</span>分享给同学</div>' +
       '<div class="mi" data-act="exportBank" data-id="' + b.id + '"><span class="i">📤</span>导出为文本</div>' +
       '<div class="mi" data-act="resetBank" data-id="' + b.id + '"><span class="i">🔄</span>清空做题记录</div>' +
       '<div class="mi danger" data-act="delBank" data-id="' + b.id + '"><span class="i">🗑️</span>删除题库</div>' +
@@ -1607,15 +1626,7 @@ const ACT = {
   exportBank: el => {
     const b = S.banks.find(x => x.id === el.dataset.id);
     closeSheet();
-    const lines = [];
-    b.qs.forEach((q, i) => {
-      lines.push((i + 1) + '. ' + q.stem.replace(/\n/g, ' '));
-      q.options.forEach(o => lines.push(o.k + '. ' + o.t));
-      lines.push('答案：' + q.answer);
-      if (q.analysis) lines.push('解析：' + q.analysis.replace(/\n/g, ' '));
-      lines.push('');
-    });
-    download(b.name.replace(/[\\/:*?"<>|]/g, '_') + '.txt', lines.join('\n'), 'text/plain');
+    download(safeName(b.name) + '.txt', bankToTxt(b), 'text/plain');
     toast('已导出 TXT');
   },
 
@@ -1650,6 +1661,17 @@ const ACT = {
     render();
     if (S.set.autoNext && ui.right) setTimeout(() => { if (SESS && SESS.list[SESS.idx] === qid) ACT.next(true); }, 650);
   },
+  pickAll: () => {
+    if (!SESS) return;
+    const qid = SESS.list[SESS.idx];
+    const q = QMAP[qid].q;
+    if (q.type !== 'multi') return;
+    const ui = SESS.ui[qid] || (SESS.ui[qid] = { picked: [], checked: false });
+    if (ui.checked) return;
+    const allK = q.options.map(o => o.k);
+    ui.picked = allK.every(k => ui.picked.indexOf(k) >= 0) ? [] : allK.slice();
+    render();
+  },
   checkMulti: () => {
     if (!SESS) return;
     const qid = SESS.list[SESS.idx];
@@ -1674,6 +1696,50 @@ const ACT = {
     const ui = SESS.ui[qid] || (SESS.ui[qid] = { picked: [] });
     ui.checked = true; ui.selfOk = false; ui.right = false;
     markAnswer(qid, false); render();
+  },
+  shareApp: () => {
+    const text = '背题通 · 文档一键生成题库。Word / Excel / TXT / PDF 都能导入，自动拆成一道一道的题，安卓 iPhone 都能用。';
+    if (window.BTAndroid && window.BTAndroid.shareText) { window.BTAndroid.shareText(text + '\n' + APP_URL); return; }
+    if (navigator.share) {
+      navigator.share({ title: '背题通', text: text, url: APP_URL }).catch(() => { });
+      return;
+    }
+    copyText(text + '\n' + APP_URL);
+  },
+  downloadApk: () => {
+    if (window.BTAndroid && window.BTAndroid.openUrl) { window.BTAndroid.openUrl(APK_URL); return; }
+    try { window.open(APK_URL, '_blank'); } catch (e) { window.location.href = APK_URL; }
+    toast('开始下载安装包');
+  },
+  pickShareBank: () => {
+    if (!S.banks.length) { toast('还没有题库，先去导入'); return; }
+    openSheet('<div class="sheet-bar"></div><div class="sheet-h"><span>分享哪个题库</span></div>' +
+      S.banks.map(b => '<div class="mi" data-act="shareBank" data-id="' + b.id + '"><span class="i">📚</span>' +
+        esc(b.name) + '<span style="margin-left:auto;color:var(--t3);font-size:12px">' + b.qs.length + ' 题</span></div>').join('') +
+      '<div class="mi" data-act="closeSheet" style="justify-content:center;color:var(--t3)">取消</div>');
+  },
+  shareBank: el => {
+    const b = S.banks.find(x => x.id === el.dataset.id);
+    closeSheet();
+    if (!b) return;
+    const content = bankToTxt(b);
+    const fname = safeName(b.name) + '.txt';
+    if (window.BTAndroid && window.BTAndroid.saveFile) {
+      try {
+        window.BTAndroid.saveFile(fname, 'text/plain', content);
+        setTimeout(() => toast('题库文件已保存到手机，在文件管理器里发送给同学即可'), 300);
+        return;
+      } catch (e) { }
+    }
+    try {
+      const file = new File([content], fname, { type: 'text/plain' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: b.name, text: '背题通题库：' + b.name }).catch(() => { });
+        return;
+      }
+    } catch (e) { }
+    download(fname, content, 'text/plain');
+    toast('已保存文件，发给同学即可（对方用「导入文档」打开）');
   },
   fav: () => {
     if (!SESS) return;
@@ -1830,6 +1896,44 @@ function updMsg(t) {
   if (el) el.textContent = t;
 }
 window.btUpdateStatus = function (t) { updMsg(t); toast(t); };
+
+const APP_URL = 'https://qingling7321.github.io/Beititong/';
+const APK_URL = 'https://qingling7321.github.io/Beititong/beititong.apk';
+
+/** 复制到剪贴板：App 内走原生桥，网页优先 Clipboard API，最后退回 execCommand */
+function copyText(t) {
+  if (window.BTAndroid && window.BTAndroid.copyText) { try { window.BTAndroid.copyText(t); return; } catch (e) { } }
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(() => toast('已复制，去粘贴给同学'), () => legacyCopy(t));
+      return;
+    }
+  } catch (e) { }
+  legacyCopy(t);
+}
+function legacyCopy(t) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove();
+    toast('已复制，去粘贴给同学');
+  } catch (e) { toast('复制失败，请长按手动复制'); }
+}
+
+/** 题库 → 可再次导入的纯文本 */
+function bankToTxt(b) {
+  const lines = [];
+  b.qs.forEach((q, i) => {
+    lines.push((i + 1) + '. ' + String(q.stem || '').replace(/\n/g, ' '));
+    (q.options || []).forEach(o => lines.push(o.k + '. ' + String(o.t || '').replace(/\n/g, ' ')));
+    lines.push('答案：' + q.answer);
+    if (q.analysis) lines.push('解析：' + String(q.analysis).replace(/\n/g, ' '));
+    lines.push('');
+  });
+  return lines.join('\n');
+}
+function safeName(s) { return String(s).replace(/[\\/:*?"<>|]/g, '_'); }
 
 function download(filename, content, mime) {
   // 安卓 App 内：走原生桥保存文件（WebView 不支持 blob 下载）
