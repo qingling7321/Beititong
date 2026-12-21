@@ -170,6 +170,28 @@ a{color:var(--primary);text-decoration:none}
 .resume .rc-t{font-size:14.5px;font-weight:650;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .resume .rc-n{font-size:11.5px;color:var(--t3);margin-top:3px;line-height:1.5}
 .resume .rc-go{font-size:13px;font-weight:650;color:var(--primary);white-space:nowrap}
+.resume-all{font-size:12.5px;color:var(--primary);font-weight:600;text-align:center;
+  padding:9px 0 2px;margin:-4px 0 8px}
+/* 继续做题：多存档列表 */
+.rq{padding:14px 15px}
+.rq .rq-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rq .rq-t{font-size:14.5px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.rq .rq-a{display:flex;gap:9px;margin-top:12px}
+.rq .rq-a .btn{flex:1}
+/* 题数选择 */
+.nchips{display:flex;flex-wrap:wrap;gap:8px}
+.nchip{padding:9px 13px;border-radius:11px;background:var(--bg);color:var(--t2);
+  font-size:13.5px;font-weight:650;border:1.5px solid transparent}
+.nchip:active{transform:scale(.96)}
+.nchip.on{background:var(--primary-l);border-color:var(--primary);color:var(--primary)}
+/* AI 解析块 */
+.ai{margin-top:14px;border:1.5px dashed rgba(59,110,246,.35);border-radius:13px;
+  padding:12px 13px;background:linear-gradient(135deg,var(--primary-l),transparent)}
+.ai .ai-h{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  font-size:13px;font-weight:700;color:var(--primary)}
+.ai .ai-b{font-size:12.5px;font-weight:650;color:var(--primary);background:var(--card);
+  border:1px solid rgba(59,110,246,.3);border-radius:9px;padding:4px 10px}
+.ai .ai-t{font-size:14px;color:var(--t2);line-height:1.75;margin-top:9px;white-space:pre-wrap;word-break:break-word}
 .opt-all{border-style:dashed;background:transparent;margin-top:9px;padding-top:9px;padding-bottom:9px}
 .opt-all .k{background:var(--bg);color:var(--t3);font-size:11px;font-weight:700}
 .opt-all .t{color:var(--t2);font-size:14px}
@@ -442,8 +464,9 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const greet = () => { const h = new Date().getHours(); return h < 6 ? '夜深了' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'; };
 
 /* ---------- 存储 ---------- */
-const K = { banks: 'bt.banks.v1', prog: 'bt.prog.v1', daily: 'bt.daily.v1', exams: 'bt.exams.v1', set: 'bt.set.v1', sess: 'bt.sess.v1' };
-const DEF_SET = { fs: 16, autoNext: false };
+const K = { banks: 'bt.banks.v1', prog: 'bt.prog.v1', daily: 'bt.daily.v1', exams: 'bt.exams.v1', set: 'bt.set.v1', sess: 'bt.sess.v1', sessList: 'bt.sess.v2' };
+const DEF_AI = { on: false, base: 'https://api.deepseek.com/v1', model: 'deepseek-chat', key: '' };
+const DEF_SET = { fs: 16, autoNext: false, ai: Object.assign({}, DEF_AI) };
 const S = { banks: [], prog: {}, daily: {}, exams: [], set: Object.assign({}, DEF_SET) };
 let QMAP = {};
 
@@ -453,7 +476,11 @@ function loadAll() {
     const p = JSON.parse(localStorage.getItem(K.prog) || 'null'); if (p && typeof p === 'object') S.prog = p;
     const d = JSON.parse(localStorage.getItem(K.daily) || 'null'); if (d && typeof d === 'object') S.daily = d;
     const e = JSON.parse(localStorage.getItem(K.exams) || 'null'); if (Array.isArray(e)) S.exams = e;
-    const st = JSON.parse(localStorage.getItem(K.set) || 'null'); if (st && typeof st === 'object') S.set = Object.assign({}, DEF_SET, st);
+    const st = JSON.parse(localStorage.getItem(K.set) || 'null');
+    if (st && typeof st === 'object') {
+      S.set = Object.assign({}, DEF_SET, st);
+      S.set.ai = Object.assign({}, DEF_AI, st.ai || {});
+    }
   } catch (e) { console.warn('读取本地数据失败', e); }
   applyFont();
 }
@@ -1270,6 +1297,9 @@ function vPractice() {
       '</div>';
   }
 
+  // AI 解析（答案已可见时出现，同学可在「我的 - AI 解析」里开关）
+  if (revealed && aiReady()) panel += aiPanel(qid);
+
   const pct = Math.round((s.idx + 1) / s.list.length * 100);
   const timer = s.mode === 'exam' ? '<span id="timer">' + fmtDur(s.limit - (Date.now() - s.start)) + '</span>' : (modeName);
 
@@ -1433,6 +1463,14 @@ function vMe() {
     [[15, '小'], [16, '标准'], [18, '大']].map(x => '<span data-act="setFont" data-v="' + x[0] + '" style="padding:4px 10px;border-radius:8px;' + (fs === x[0] ? 'background:var(--primary);color:#fff' : 'background:var(--bg)') + '">' + x[1] + '</span>').join('') + '</div></div>' +
     '<div class="row" data-act="toggleAuto"><div class="i">' + ICON.bolt + '</div><div class="l">答对后自动下一题</div><div class="switch ' + (S.set.autoNext ? 'on' : '') + '"></div></div>' +
     '</div></div>' +
+    '<div class="sec"><div class="sec-h"><div class="sec-t">继续做题</div><div class="sec-s">退出也不会丢进度</div></div><div class="card">' +
+    '<div class="row" data-act="goResume"><div class="i">📌</div><div class="l">未完成的练习</div><div class="r">' +
+    (resumeList().length ? resumeList().length + ' 条待继续 ›' : '暂无') + '</div></div>' +
+    '</div></div>' +
+    '<div class="sec"><div class="sec-h"><div class="sec-t">AI 解析</div><div class="sec-s">看不懂的题让 AI 讲</div></div><div class="card">' +
+    '<div class="row" data-act="goAi"><div class="i">🤖</div><div class="l">AI 模型设置</div><div class="r">' +
+    (!S.set.ai || !S.set.ai.on ? '未开启' : (S.set.ai.key ? '已开启 · ' + esc(S.set.ai.model || '默认模型') : '待填 API Key')) + '</div></div>' +
+    '</div></div>' +
     '<div class="sec"><div class="sec-h"><div class="sec-t">分享与下载</div><div class="sec-s">发给同学 · 存到手机</div></div><div class="card">' +
     '<div class="row" data-act="shareApp"><div class="i">🔗</div><div class="l">把背题通分享给同学</div><div class="r">链接</div></div>' +
     (window.BTAndroid ? '' :
@@ -1458,33 +1496,194 @@ function vMe() {
     '<b style="color:var(--t1)">安卓</b>：用 Chrome / 夸克 / 系统浏览器打开 → 右上角菜单 →「添加到主屏幕」或「安装应用」。<br><br>' +
     '装到桌面后就是一个独立图标，打开几乎没有浏览器边框，题库和进度都还在。</div></div></div>' +
     '<div class="sec"><div class="card"><div class="note">所有题目和做题记录只保存在这台设备的浏览器里，不上传任何服务器。换手机或清理浏览器数据会丢失，重要题库请定期用上面的「导出全部数据」备份。</div></div></div>' +
-    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.4 · 文档一键生成题库</div>' +
+    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.5 · 文档一键生成题库</div>' +
     '</div>';
 }
 
 /* =========================================================
-   断点续做：把未完成的练习存在本机
+   AI 解析：同学自己接入模型
+   ========================================================= */
+const AI_PRESETS = [
+  { n: 'DeepSeek', base: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  { n: 'Kimi', base: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
+  { n: '通义千问', base: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
+  { n: '智谱 GLM', base: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
+  { n: '硅基流动', base: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct' },
+  { n: '自定义（OpenAI 兼容）', base: '', model: '' }
+];
+const AI_REQ = {};
+const AI_CACHE = {};
+
+function aiCfg() { return Object.assign({}, DEF_AI, S.set.ai || {}); }
+function readAiInputs() {
+  return {
+    base: (((document.getElementById('aiBase') || {}).value) || '').trim(),
+    model: (((document.getElementById('aiModel') || {}).value) || '').trim(),
+    key: (((document.getElementById('aiKey') || {}).value) || '').trim()
+  };
+}
+function aiReady() { const a = aiCfg(); return !!(a.on && a.key); }
+function aiEndpoint(base) {
+  let b = String(base || '').trim().replace(/\/+$/, '');
+  if (!b) return '';
+  if (/\/chat\/completions$/.test(b)) return b;
+  return b + '/chat/completions';
+}
+function aiMessages(q) {
+  const opts = (q.options || []).map(o => o.k + '. ' + o.t).join('\n');
+  const sys = '你是职业院校的资深辅导老师，擅长把考试题讲得通俗易懂。用简体中文回答，不要用 Markdown 标题、星号和代码块，控制在 300 字以内。';
+  const user = '题目：' + q.stem +
+    (opts ? '\n选项：\n' + opts : '') +
+    '\n标准答案：' + (q.answer || '（题库未提供）') +
+    (q.analysis ? '\n题库原有解析：' + q.analysis : '') +
+    '\n\n请按这个顺序讲：1）先用一句话点明为什么是这个答案；2）如果题目有选项，逐个说明其他选项错在哪（判断题、填空题跳过这步）；3）最后提醒最容易混淆的知识点。';
+  return [{ role: 'system', content: sys }, { role: 'user', content: user }];
+}
+function aiChatText(messages) {
+  const a = aiCfg();
+  const endpoint = aiEndpoint(a.base);
+  if (!endpoint) return Promise.reject(new Error('还没填 API 地址'));
+  if (!a.key) return Promise.reject(new Error('还没填 API Key'));
+  const body = { model: a.model || 'deepseek-chat', messages: messages, temperature: 0.3, max_tokens: 900 };
+  // App 内走原生桥（不受跨域限制）
+  if (window.BTAndroid && window.BTAndroid.aiChat) {
+    return new Promise(function (res, rej) {
+      const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      AI_REQ[id] = { res: res, rej: rej };
+      try { window.BTAndroid.aiChat(id, endpoint, a.key, JSON.stringify(body)); }
+      catch (e) { delete AI_REQ[id]; rej(new Error('调用失败：' + (e.message || e))); return; }
+      setTimeout(function () { if (AI_REQ[id]) { delete AI_REQ[id]; rej(new Error('请求超时（90 秒）')); } }, 90000);
+    });
+  }
+  return fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + a.key },
+    body: JSON.stringify(body)
+  }).then(function (r) {
+    return r.text().then(function (t) {
+      let j = null;
+      try { j = JSON.parse(t); } catch (e) { }
+      if (!r.ok) {
+        const em = j && j.error ? (j.error.message || j.error) : t.slice(0, 160);
+        throw new Error('HTTP ' + r.status + '：' + em);
+      }
+      if (!j) throw new Error('返回的不是 JSON：' + t.slice(0, 120));
+      const c = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+      if (!c) throw new Error('模型没有返回内容');
+      return String(c).trim();
+    });
+  });
+}
+window.btAiDone = function (id, text) {
+  const h = AI_REQ[id]; if (!h) return; delete AI_REQ[id];
+  h.res(String(text || '').trim() || '模型没有返回内容');
+};
+window.btAiFail = function (id, msg) {
+  const h = AI_REQ[id]; if (!h) return; delete AI_REQ[id];
+  h.rej(new Error(msg || '请求失败'));
+};
+
+function aiPanel(qid) {
+  if (!aiReady()) return '';
+  const cached = AI_CACHE[qid];
+  return '<div class="ai"><div class="ai-h"><span>🤖 AI 解析</span>' +
+    '<button class="ai-b" data-act="aiExplain" data-qid="' + qid + '">' + (cached ? '重新讲一遍' : '让 AI 讲讲') + '</button></div>' +
+    '<div class="ai-t" id="aiBody">' + (cached ? esc(cached) : '这道题没看懂？点右上角，让 AI 用大白话讲一遍。') + '</div></div>';
+}
+
+function vAi() {
+  const a = aiCfg();
+  const on = aiCfg().on;
+  return '' +
+    '<div class="topbar"><button class="tb-btn" data-act="back">‹</button><div class="tb-title">AI 解析</div><div style="width:38px"></div></div>' +
+    '<div class="view">' +
+    '<div class="card"><div class="row" data-act="aiToggle" style="padding-top:6px"><div class="i">🤖</div>' +
+    '<div class="l">在做题页显示「AI 解析」</div><div class="switch ' + (on ? 'on' : '') + '"></div></div>' +
+    '<div class="note" style="padding:2px 2px 10px">开着才会出现按钮。关掉不影响其它功能，也不产生任何费用。</div></div>' +
+    '<div class="sec"><div class="sec-h"><div class="sec-t">选一个服务商</div><div class="sec-s">点一下自动填好地址</div></div>' +
+    '<div class="nchips">' + AI_PRESETS.map((p, i) => '<span class="nchip' + (a.base === p.base && p.base ? ' on' : '') +
+      '" data-act="aiPreset" data-i="' + i + '">' + esc(p.n) + '</span>').join('') + '</div></div>' +
+    '<div class="sec"><div class="sec-h"><div class="sec-t">连接信息</div><div class="sec-s">只存在本机</div></div><div class="card">' +
+    '<div class="field"><label>API 地址（OpenAI 兼容）</label><input id="aiBase" value="' + esc(a.base) + '" placeholder="https://api.deepseek.com/v1" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' +
+    '<div class="field"><label>模型名</label><input id="aiModel" value="' + esc(a.model) + '" placeholder="deepseek-chat" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' +
+    '<div class="field" style="margin-bottom:6px"><label>API Key</label><input id="aiKey" value="' + esc(a.key) + '" placeholder="sk-..." autocapitalize="off" autocorrect="off" spellcheck="false"></div>' +
+    '<div class="note" style="margin:8px 0 12px">Key 只保存在这台设备里，题目内容会直接发给你选的服务商，不经过背题通的中转。</div>' +
+    '<div style="display:flex;gap:8px"><button class="btn btn-line btn-sm" data-act="saveAi" style="flex:1">保存</button>' +
+    '<button class="btn btn-primary btn-sm" data-act="testAi" style="flex:1">保存并测试</button></div>' +
+    '<div id="aiTest" class="note" style="margin-top:10px"></div>' +
+    '</div></div>' +
+    '<div class="sec"><div class="card"><div class="note">' +
+    '<b style="color:var(--t1)">怎么弄 Key</b>：去服务商官网注册，创建 API Key 复制过来（DeepSeek、Kimi、通义、智谱都有免费额度或几块钱的充值门槛）。<br><br>' +
+    '<b style="color:var(--t1)">网页版提示跨域失败</b>：部分服务商不允许浏览器直接调用，用「下载安装包」里的 App 打开同样的设置就不会有这个限制。<br><br>' +
+    '<b style="color:var(--t1)">收不到解析</b>：先点「保存并测试」，报什么错就按错误提示改；余额不足会返回 402/429。' +
+    '</div></div></div>' +
+    '</div>';
+}
+/* =========================================================
+   断点续做：把未完成的练习存在本机（多存档）
    ========================================================= */
 const MODE_NAME = { memorize: '背题模式', order: '顺序练习', random: '随机练习', exam: '模拟考试' };
+function modeLabel(d) { return d.mode === 'exam' ? (d.tag || '模拟考试') : (MODE_NAME[d.mode] || '练习'); }
 
-function readSess() {
+const SESS_CAP = 24;
+
+/** 一个练习存档的唯一槽位：同一份题库 + 同一种模式只占一格，互不覆盖 */
+function sessKey(d) {
+  const base = (d.bankId && d.bankId !== '__all') ? d.bankId : ('all:' + (d.bankName || d.tag || '全部'));
+  return base + '|' + (d.mode || 'order');
+}
+/** 全部未完成的练习（多条，按最近使用排序） */
+function readSessAll() {
+  let arr = [];
   try {
-    const d = JSON.parse(localStorage.getItem(K.sess) || 'null');
-    if (!d || !Array.isArray(d.list) || !d.list.length) return null;
-    return d;
-  } catch (e) { return null; }
+    const d = JSON.parse(localStorage.getItem(K.sessList) || 'null');
+    if (Array.isArray(d)) arr = d;
+  } catch (e) { }
+  if (!arr.length) {
+    // 把 v1.4 的单条存档迁移过来
+    try {
+      const old = JSON.parse(localStorage.getItem(K.sess) || 'null');
+      if (old && Array.isArray(old.list) && old.list.length) {
+        old.sid = old.sid || ('v14_' + (old.at || Date.now()));
+        arr = [old];
+        writeSessAll(arr);
+        localStorage.removeItem(K.sess);
+      }
+    } catch (e) { }
+  }
+  return arr.filter(d => d && Array.isArray(d.list) && d.list.length);
+}
+function writeSessAll(arr) {
+  try { localStorage.setItem(K.sessList, JSON.stringify(arr)); } catch (e) { }
 }
 function persistSess() {
-  if (!SESS) return;
-  try {
-    localStorage.setItem(K.sess, JSON.stringify({
-      v: 1, at: Date.now(), mode: SESS.mode, bankId: SESS.bankId, bankName: SESS.bankName,
-      list: SESS.list, idx: SESS.idx, ui: SESS.ui, limit: SESS.limit,
-      elapsed: SESS.mode === 'exam' ? Math.max(0, Date.now() - SESS.start) : 0
-    }));
-  } catch (e) { }
+  if (!SESS || !SESS.list || !SESS.list.length) return;
+  if (!SESS.sid) SESS.sid = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const rec = {
+    sid: SESS.sid, v: 2, at: Date.now(), mode: SESS.mode, bankId: SESS.bankId, bankName: SESS.bankName,
+    tag: SESS.tag || '', list: SESS.list, idx: SESS.idx, ui: SESS.ui, limit: SESS.limit,
+    elapsed: Math.max(0, Date.now() - SESS.start), startedAt: SESS.startedAt || Date.now()
+  };
+  const key = sessKey(rec);
+  // 同一题库同一模式只保留最新的一份
+  const rest = readSessAll().filter(d => d.sid !== rec.sid && sessKey(d) !== key);
+  if (rec.mode !== 'exam' && !sessAnswered(rec) && !rec.idx) { writeSessAll(rest); return; }
+  rest.unshift(rec);
+  writeSessAll(rest.slice(0, SESS_CAP));
 }
-function clearSess() { try { localStorage.removeItem(K.sess); } catch (e) { } }
+function dropSess(sid) {
+  if (!sid) return;
+  writeSessAll(readSessAll().filter(d => d.sid !== sid));
+}
+/** 结束/交卷时清掉当前这一条，其它存档不受影响 */
+function clearSess() {
+  if (SESS && SESS.sid) dropSess(SESS.sid);
+  try { localStorage.removeItem(K.sess); } catch (e) { }
+}
+function clearAllSess() {
+  writeSessAll([]);
+  try { localStorage.removeItem(K.sess); } catch (e) { }
+}
 function sessAnswered(d) {
   let n = 0;
   const ui = d.ui || {};
@@ -1507,35 +1706,75 @@ function timeAgo(t) {
   return (d.getMonth() + 1) + '月' + d.getDate() + '日';
 }
 
+function resumeList() {
+  return readSessAll().filter(d => (sessAnswered(d) || d.idx || d.mode === 'exam') && d.list.some(id => QMAP[id]));
+}
 function resumeCard() {
-  const d = readSess();
-  if (!d) return '';
+  const all = resumeList();
+  if (!all.length) return '';
+  const d = all[0];
   const ans = sessAnswered(d);
-  if (!ans && !d.idx) return '';
+  const doneTxt = d.mode === 'memorize' ? ('已看 ' + Math.max(ans, d.idx) + ' 题') : ('已答 ' + ans + ' 题');
   const total = d.list.length;
   const cur = Math.min((d.idx || 0) + 1, total);
-  const alive = d.list.filter(id => QMAP[id]).length;
-  return '<div class="resume" data-act="resumeSess">' +
+  const more = all.length > 1
+    ? '<div class="resume-all" data-act="goResume">还有 ' + (all.length - 1) + ' 个未完成的练习 · 全部查看 ›</div>'
+    : '';
+  return '<div class="resume" data-act="resumeSess" data-sid="' + esc(d.sid) + '">' +
     '<div class="rc-ic">▶</div>' +
     '<div class="rc-b"><div class="rc-t">继续「' + esc(d.bankName || '题库') + '」</div>' +
-    '<div class="rc-n">' + (MODE_NAME[d.mode] || '练习') + ' · 停在第 ' + cur + '/' + total + ' 题 · 已答 ' + ans + ' 题 · ' + timeAgo(d.at) + '</div></div>' +
+    '<div class="rc-n">' + modeLabel(d) + ' · 停在第 ' + cur + '/' + total + ' 题 · ' + doneTxt + ' · ' + timeAgo(d.at) + '</div></div>' +
     '<div style="text-align:right;flex:none"><div class="rc-go">继续 ›</div>' +
-    '<div data-act="dropSess" style="font-size:11.5px;color:var(--t3);margin-top:4px">清掉</div></div>' +
+    '<div data-act="dropSess" data-sid="' + esc(d.sid) + '" style="font-size:11.5px;color:var(--t3);margin-top:4px">清掉</div></div>' +
+    '</div>' + more;
+}
+
+/** 「继续做题」页：列出全部未完成的练习，想接哪个接哪个 */
+function vResume() {
+  const all = resumeList();
+  const rows = all.map(d => {
+    const total = d.list.length;
+    const alive = d.list.filter(id => QMAP[id]).length;
+    const ans = sessAnswered(d);
+    const cur = Math.min((d.idx || 0) + 1, total);
+    const pct = Math.round(cur / total * 100);
+    const left = d.mode === 'exam' ? Math.max(0, (d.limit || 0) - (d.elapsed || 0)) : 0;
+    return '<div class="card rq">' +
+      '<div class="rq-h"><span class="tag">' + modeLabel(d) + '</span>' +
+      '<span class="rq-t">' + esc(d.bankName || '题库') + '</span>' +
+      (alive < total ? '<span class="tag" style="background:var(--amber-l);color:var(--amber)">题库有变动</span>' : '') + '</div>' +
+      '<div class="bar" style="margin:11px 0 8px"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="note">第 ' + cur + '/' + total + ' 题 · ' + (d.mode === 'memorize' ? ('已看 ' + Math.max(ans, d.idx) + ' 题') : ('已答 ' + ans + ' 题')) +
+      (d.mode === 'exam' ? ' · 剩余 ' + fmtDur(left) : '') + ' · ' + timeAgo(d.at) + '</div>' +
+      '<div class="rq-a">' +
+      '<button class="btn btn-primary btn-sm" data-act="resumeSess" data-sid="' + esc(d.sid) + '">继续做题</button>' +
+      '<button class="btn btn-line btn-sm" data-act="dropSess" data-sid="' + esc(d.sid) + '">删除记录</button>' +
+      '</div></div>';
+  }).join('');
+  return '' +
+    '<div class="topbar"><button class="tb-btn" data-act="back">‹</button><div class="tb-title">继续做题</div>' +
+    (all.length ? '<button class="tb-act" data-act="clearAllSess">清空</button>' : '<div style="width:38px"></div>') + '</div>' +
+    '<div class="view">' +
+    (all.length
+      ? '<div class="note" style="padding:0 2px 10px">做一半退出去也会留在这里，最多存 ' + SESS_CAP + ' 条。同一份题库的同一种练习只保留最新一条。</div>' + rows
+      : '<div class="empty"><div class="ico">📌</div><h3>没有未完成的练习</h3><p>做题时退出会自动存一份进度，<br>下次在这里接着做。</p>' +
+      '<button class="btn btn-primary btn-sm" style="margin-top:16px;width:auto;padding:0 22px;margin-left:auto;margin-right:auto" data-act="home">去选题库</button></div>') +
     '</div>';
 }
 
 /* =========================================================
    练习会话
    ========================================================= */
-function startSession(bankId, mode, ids, bankName) {
+function startSession(bankId, mode, ids, bankName, tag) {
   if (!S.set.swipeTip) { S.set.swipeTip = 1; save('set'); setTimeout(() => toast('提示：左右滑动可切换上一题 / 下一题'), 500); }
   const b = bankId === '__all' ? null : S.banks.find(x => x.id === bankId);
   let list = ids ? ids.slice() : (b ? b.qs.map((q, i) => b.id + '_' + i) : []);
   if (!ids && (mode === 'random' || mode === 'memorize' && false)) list = shuffle(list);
   if (!list.length) { toast('这个题库还没有题目'); return; }
   SESS = {
-    mode: mode, bankId: bankId, bankName: bankName || (b ? b.name : '全部题库'),
-    list: list, idx: 0, ui: {}, start: Date.now(),
+    sid: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    mode: mode, bankId: bankId, bankName: bankName || (b ? b.name : '全部题库'), tag: tag || '',
+    list: list, idx: 0, ui: {}, start: Date.now(), startedAt: Date.now(),
     limit: mode === 'exam' ? list.length * 60 * 1000 : 0, submitted: false
   };
   RESULT = null;
@@ -1653,13 +1892,31 @@ const ACT = {
     if (mode === 'exam') { openExamSheet(b); return; }
     startSession(id, mode);
   },
-  startExam: el => {
-    const b = S.banks.find(x => x.id === el.dataset.id);
-    if (!b) return;
-    const n = +el.dataset.n || b.qs.length;
-    const all = shuffle(b.qs.map((q, i) => b.id + '_' + i)).slice(0, Math.min(n, b.qs.length));
+  examOrder: el => {
+    EXAM_LAST.order = el.dataset.v === 'order' ? 'order' : 'random';
+    EXAMCFG.order = EXAM_LAST.order;
+    openSheet(examSheetHTML());
+    syncExamInput();
+  },
+  examNum: el => {
+    const n = +el.dataset.n || 0;
+    EXAM_LAST.n = n; EXAMCFG.n = n;
+    openSheet(examSheetHTML());
+    syncExamInput();
+  },
+  startExamNow: () => {
+    const b = S.banks.find(x => x.id === EXAMCFG.bankId);
+    if (!b) { closeSheet(); return; }
+    const inp = document.getElementById('examN');
+    let n = inp && inp.value !== '' ? parseInt(inp.value, 10) : EXAMCFG.n;
+    if (!n || isNaN(n) || n < 1) n = b.qs.length;
+    n = clamp(n, 1, b.qs.length);
+    EXAM_LAST = { order: EXAMCFG.order, n: n };
+    let pool = b.qs.map((q, i) => b.id + '_' + i);
+    if (EXAMCFG.order === 'random') pool = shuffle(pool);
+    const list = pool.slice(0, n);
     closeSheet();
-    startSession(b.id, 'exam', all);
+    startSession(b.id, 'exam', list, b.name, EXAMCFG.order === 'order' ? '顺序考试' : '随机考试');
   },
   bankMenu: el => {
     const b = S.banks.find(x => x.id === el.dataset.id);
@@ -1866,23 +2123,86 @@ const ACT = {
     persistSess();
     clearTick(); SESS = null; go('#/home');
   },
-  resumeSess: () => {
-    const d = readSess();
-    if (!d) { toast('没有未完成的练习'); render(); return; }
+  goResume: () => go('#/resume'),
+  resumeSess: el => {
+    const sid = el && el.dataset ? el.dataset.sid : '';
+    const all = resumeList();
+    const d = sid ? all.find(x => x.sid === sid) : all[0];
+    if (!d) { toast('这条练习已经没有了'); render(); return; }
     const list = d.list.filter(id => QMAP[id]);
-    if (!list.length) { clearSess(); toast('题库已变动，没法继续了'); render(); return; }
+    if (!list.length) { dropSess(d.sid); toast('题库已变动，没法继续了'); render(); return; }
     SESS = {
-      mode: d.mode, bankId: d.bankId, bankName: d.bankName, list: list,
-      idx: Math.min(d.idx || 0, list.length - 1), ui: d.ui || {},
-      start: Date.now() - (d.elapsed || 0), limit: d.limit || 0, submitted: false
+      sid: d.sid, mode: d.mode, bankId: d.bankId, bankName: d.bankName, tag: d.tag || '',
+      list: list, idx: Math.min(d.idx || 0, list.length - 1), ui: d.ui || {},
+      start: Date.now() - (d.elapsed || 0), limit: d.limit || 0,
+      startedAt: d.startedAt || d.at || Date.now(), submitted: false
     };
     RESULT = null;
     go('#/practice'); startTick();
     toast('接着上次，第 ' + (SESS.idx + 1) + ' 题');
   },
-  dropSess: () => {
-    if (!confirm('清掉这次未完成的练习？题目和答题记录都还在，只是不再显示「继续」。')) return;
-    clearSess(); render(); toast('已清掉');
+  dropSess: el => {
+    const sid = el && el.dataset ? el.dataset.sid : (SESS && SESS.sid);
+    if (!confirm('删除这条未完成的练习？题库和做题统计都不会动，只是不再显示在这里。')) return;
+    dropSess(sid); render(); toast('已删除');
+  },
+  clearAllSess: () => {
+    if (!confirm('清空全部未完成的练习？题库和统计不受影响。')) return;
+    clearAllSess(); render(); toast('已清空');
+  },
+
+  goAi: () => go('#/ai'),
+  aiToggle: () => {
+    const a = aiCfg();
+    S.set.ai = Object.assign({}, a, { on: !a.on });
+    save('set'); render();
+    toast(S.set.ai.on ? '已开启，做题时点「让 AI 讲讲」' : '已关闭 AI 解析');
+  },
+  aiPreset: el => {
+    const p = AI_PRESETS[+el.dataset.i];
+    if (!p) return;
+    const a = aiCfg();
+    S.set.ai = Object.assign({}, a, { base: p.base || a.base, model: p.model || a.model });
+    save('set'); render();
+    if (!p.base) toast('填你自己的地址和模型名');
+  },
+  saveAi: () => {
+    const v = readAiInputs();
+    if (!v.base) { toast('先填 API 地址'); return; }
+    S.set.ai = Object.assign({}, aiCfg(), v, { on: true });
+    save('set'); render(); toast('已保存');
+  },
+  testAi: async () => {
+    const v = readAiInputs();
+    if (!v.base) { toast('先填 API 地址'); return; }
+    if (!v.key) { toast('先填 API Key'); return; }
+    S.set.ai = Object.assign({}, aiCfg(), v, { on: true });
+    save('set');
+    const box = document.getElementById('aiTest');
+    if (box) box.textContent = '正在测试…';
+    try {
+      const t = await aiChatText([{ role: 'user', content: '只回复两个字：能通' }]);
+      if (box) box.textContent = '✅ 连接正常，模型回复：' + t.slice(0, 60);
+    } catch (err) {
+      const m = String(err && err.message || err);
+      if (box) box.textContent = '❌ ' + m + (/Failed to fetch|NetworkError|Load failed/i.test(m) ? '（看起来是跨域或网络被拦，App 内不受影响）' : '');
+    }
+  },
+  aiExplain: async el => {
+    const qid = (el && el.dataset && el.dataset.qid) || (SESS && SESS.list[SESS.idx]);
+    const e = QMAP[qid];
+    if (!e) return;
+    const body = document.getElementById('aiBody');
+    if (body) body.textContent = '正在让 AI 讲…（一般 3–8 秒）';
+    try {
+      const t = await aiChatText(aiMessages(e.q));
+      AI_CACHE[qid] = t;
+      if (body) body.textContent = t;
+    } catch (err) {
+      const m = String(err && err.message || err);
+      const extra = /Failed to fetch|NetworkError|Load failed/i.test(m) ? '\n\n（网页版常被服务商的跨域策略拦住；用安装包里的 App 打开就没有这个限制。）' : '';
+      if (body) body.textContent = '解析失败：' + m + extra;
+    }
   },
   submitExam: () => {
     if (!SESS) return;
@@ -1977,14 +2297,53 @@ const ACT = {
   }
 };
 
+let EXAMCFG = { bankId: '', order: 'random', n: 20 };
+let EXAM_LAST = { order: 'random', n: 20 };
+
+function examSheetHTML() {
+  const b = S.banks.find(x => x.id === EXAMCFG.bankId);
+  if (!b) return '';
+  const total = b.qs.length;
+  const presets = [5, 10, 20, 30, 50, 100].filter(n => n < total);
+  const chips = presets.map(n => '<span class="nchip' + (EXAMCFG.n === n ? ' on' : '') + '" data-act="examNum" data-n="' + n + '">' + n + ' 题</span>').join('') +
+    '<span class="nchip' + (EXAMCFG.n >= total ? ' on' : '') + '" data-act="examNum" data-n="' + total + '">全部 ' + total + '</span>';
+  const n = Math.min(EXAMCFG.n || total, total);
+  return '<div class="sheet-bar"></div>' +
+    '<div class="sheet-h"><span>模拟考试</span><span class="note">' + esc(b.name) + ' · 共 ' + total + ' 题</span></div>' +
+    '<div class="seg" style="box-shadow:none;background:var(--bg);margin-bottom:14px">' +
+    '<button class="' + (EXAMCFG.order === 'order' ? 'on' : '') + '" data-act="examOrder" data-v="order">顺序出题</button>' +
+    '<button class="' + (EXAMCFG.order === 'random' ? 'on' : '') + '" data-act="examOrder" data-v="random">随机抽题</button>' +
+    '</div>' +
+    '<div class="note" style="margin:0 2px 8px">考多少题（也可以自己填）</div>' +
+    '<div class="nchips">' + chips + '</div>' +
+    '<div class="field" style="margin:14px 0 0"><input id="examN" type="number" inputmode="numeric" min="1" max="' + total +
+    '" value="' + n + '" placeholder="自定义题数，最多 ' + total + '"></div>' +
+    '<button class="btn btn-primary" data-act="startExamNow" style="margin-top:12px">开始考试 · ' + n + ' 题 · 约 ' + n + ' 分钟</button>' +
+    '<div class="mi" data-act="closeSheet" style="justify-content:center;color:var(--t3);border-top:1px solid var(--line);margin-top:10px">取消</div>' +
+    '<div class="note" style="padding:10px 2px 0">' +
+    (EXAMCFG.order === 'order' ? '按题库顺序，从第 1 题开始往后出题' : '从题库里随机抽题') +
+    '；一题一分钟限时，交卷后给出分数和逐题解析。</div>';
+}
+
+function syncExamInput() {
+  const inp = document.getElementById('examN');
+  const btn = document.querySelector('[data-act="startExamNow"]');
+  if (!inp || !btn) return;
+  inp.addEventListener('input', function () {
+    const bank = S.banks.find(x => x.id === EXAMCFG.bankId);
+    const max = bank ? bank.qs.length : 0;
+    let n = parseInt(inp.value, 10);
+    if (!n || n < 1) n = 1;
+    if (max && n > max) n = max;
+    btn.textContent = '开始考试 · ' + n + ' 题 · 约 ' + n + ' 分钟';
+  });
+}
+
 function openExamSheet(b) {
-  const mk = (n, label) => '<div class="mi" data-act="startExam" data-id="' + b.id + '" data-n="' + n + '"><span class="i">📝</span>' + label + '<small>约 ' + n + ' 分钟</small></div>';
-  const sizes = [10, 20, 50, 100].filter(n => n < b.qs.length);
-  openSheet('<div class="sheet-bar"></div><div class="sheet-h"><span>模拟考试</span><span class="note">共 ' + b.qs.length + ' 题</span></div>' +
-    sizes.map(n => mk(n, n + ' 道题')).join('') +
-    '<div class="mi" data-act="startExam" data-id="' + b.id + '" data-n="0"><span class="i">🏁</span>全部 ' + b.qs.length + ' 道题<small>约 ' + b.qs.length + ' 分钟</small></div>' +
-    '<div class="mi" data-act="closeSheet" style="justify-content:center;color:var(--t3)">取消</div>' +
-    '<div class="note" style="padding:8px 4px 0">随机抽题、限时作答，交卷后给出分数和逐题解析。</div>');
+  EXAMCFG = { bankId: b.id, order: EXAM_LAST.order, n: Math.min(EXAM_LAST.n, b.qs.length) };
+  if (!EXAMCFG.n) EXAMCFG.n = Math.min(20, b.qs.length);
+  openSheet(examSheetHTML());
+  syncExamInput();
 }
 
 /* ---------- 工具 ---------- */
@@ -2102,6 +2461,8 @@ function render() {
   else if (page === 'import') { html = vImport(); hideTab = true; }
   else if (page === 'result') { html = vResult(); hideTab = true; }
   else if (page === 'wrong') { html = vWrong(); active = 'wrong'; }
+  else if (page === 'resume') { html = vResume(); hideTab = true; }
+  else if (page === 'ai') { html = vAi(); hideTab = true; }
   else if (page === 'stats') { html = vStats(); active = 'stats'; }
   else if (page === 'me') { html = vMe(); active = 'me'; }
   else { html = vHome(); active = 'home'; }
