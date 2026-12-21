@@ -162,6 +162,14 @@ a{color:var(--primary);text-decoration:none}
 .opt.wrong{border-color:var(--red);background:var(--red-l)}
 .opt.wrong .k{background:var(--red);color:#fff}
 .opt.dim{opacity:.62}
+.resume{display:flex;align-items:flex-start;gap:12px;background:linear-gradient(135deg,var(--primary-l),#fff);
+  border:1.5px solid rgba(59,110,246,.22);border-radius:15px;padding:13px 14px;margin-bottom:12px}
+.resume .rc-ic{width:36px;height:36px;border-radius:12px;background:var(--primary);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:13px;flex:none;margin-top:1px}
+.resume .rc-b{flex:1;min-width:0}
+.resume .rc-t{font-size:14.5px;font-weight:650;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.resume .rc-n{font-size:11.5px;color:var(--t3);margin-top:3px;line-height:1.5}
+.resume .rc-go{font-size:13px;font-weight:650;color:var(--primary);white-space:nowrap}
 .opt-all{border-style:dashed;background:transparent;margin-top:9px;padding-top:9px;padding-bottom:9px}
 .opt-all .k{background:var(--bg);color:var(--t3);font-size:11px;font-weight:700}
 .opt-all .t{color:var(--t2);font-size:14px}
@@ -434,7 +442,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const greet = () => { const h = new Date().getHours(); return h < 6 ? '夜深了' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'; };
 
 /* ---------- 存储 ---------- */
-const K = { banks: 'bt.banks.v1', prog: 'bt.prog.v1', daily: 'bt.daily.v1', exams: 'bt.exams.v1', set: 'bt.set.v1' };
+const K = { banks: 'bt.banks.v1', prog: 'bt.prog.v1', daily: 'bt.daily.v1', exams: 'bt.exams.v1', set: 'bt.set.v1', sess: 'bt.sess.v1' };
 const DEF_SET = { fs: 16, autoNext: false };
 const S = { banks: [], prog: {}, daily: {}, exams: [], set: Object.assign({}, DEF_SET) };
 let QMAP = {};
@@ -1107,6 +1115,7 @@ function vHome() {
     '<div><b>' + st.streak + '</b><span>连续天数</span></div>' +
     '</div></div>' +
     '<div class="view">' +
+    resumeCard() +
     '<div class="quick">' +
     '<div class="quick-item" data-act="quickMemorize"><i>' + ICON.read + '</i><span>随机背题</span></div>' +
     '<div class="quick-item" data-act="quickWrong"><i>' + ICON.redo + '</i><span>错题重做</span></div>' +
@@ -1449,7 +1458,69 @@ function vMe() {
     '<b style="color:var(--t1)">安卓</b>：用 Chrome / 夸克 / 系统浏览器打开 → 右上角菜单 →「添加到主屏幕」或「安装应用」。<br><br>' +
     '装到桌面后就是一个独立图标，打开几乎没有浏览器边框，题库和进度都还在。</div></div></div>' +
     '<div class="sec"><div class="card"><div class="note">所有题目和做题记录只保存在这台设备的浏览器里，不上传任何服务器。换手机或清理浏览器数据会丢失，重要题库请定期用上面的「导出全部数据」备份。</div></div></div>' +
-    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.3.1 · 文档一键生成题库</div>' +
+    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.4 · 文档一键生成题库</div>' +
+    '</div>';
+}
+
+/* =========================================================
+   断点续做：把未完成的练习存在本机
+   ========================================================= */
+const MODE_NAME = { memorize: '背题模式', order: '顺序练习', random: '随机练习', exam: '模拟考试' };
+
+function readSess() {
+  try {
+    const d = JSON.parse(localStorage.getItem(K.sess) || 'null');
+    if (!d || !Array.isArray(d.list) || !d.list.length) return null;
+    return d;
+  } catch (e) { return null; }
+}
+function persistSess() {
+  if (!SESS) return;
+  try {
+    localStorage.setItem(K.sess, JSON.stringify({
+      v: 1, at: Date.now(), mode: SESS.mode, bankId: SESS.bankId, bankName: SESS.bankName,
+      list: SESS.list, idx: SESS.idx, ui: SESS.ui, limit: SESS.limit,
+      elapsed: SESS.mode === 'exam' ? Math.max(0, Date.now() - SESS.start) : 0
+    }));
+  } catch (e) { }
+}
+function clearSess() { try { localStorage.removeItem(K.sess); } catch (e) { } }
+function sessAnswered(d) {
+  let n = 0;
+  const ui = d.ui || {};
+  Object.keys(ui).forEach(k => {
+    const u = ui[k];
+    if (u && (u.checked || u.selfOk !== undefined || (u.picked && u.picked.length))) n++;
+  });
+  return n;
+}
+function timeAgo(t) {
+  if (!t) return '';
+  const d = new Date(t), now = new Date();
+  const diff = now - d;
+  if (diff < 60e3) return '刚刚';
+  if (diff < 3600e3) return Math.floor(diff / 60e3) + ' 分钟前';
+  const sameDay = d.toDateString() === now.toDateString();
+  if (sameDay) return '今天 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  const y = new Date(now.getTime() - 864e5);
+  if (d.toDateString() === y.toDateString()) return '昨天 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+}
+
+function resumeCard() {
+  const d = readSess();
+  if (!d) return '';
+  const ans = sessAnswered(d);
+  if (!ans && !d.idx) return '';
+  const total = d.list.length;
+  const cur = Math.min((d.idx || 0) + 1, total);
+  const alive = d.list.filter(id => QMAP[id]).length;
+  return '<div class="resume" data-act="resumeSess">' +
+    '<div class="rc-ic">▶</div>' +
+    '<div class="rc-b"><div class="rc-t">继续「' + esc(d.bankName || '题库') + '」</div>' +
+    '<div class="rc-n">' + (MODE_NAME[d.mode] || '练习') + ' · 停在第 ' + cur + '/' + total + ' 题 · 已答 ' + ans + ' 题 · ' + timeAgo(d.at) + '</div></div>' +
+    '<div style="text-align:right;flex:none"><div class="rc-go">继续 ›</div>' +
+    '<div data-act="dropSess" style="font-size:11.5px;color:var(--t3);margin-top:4px">清掉</div></div>' +
     '</div>';
 }
 
@@ -1509,7 +1580,7 @@ function submitExam(auto) {
   S.exams = S.exams.slice(0, 30);
   save('exams');
   clearTick();
-  SESS = null;
+  SESS = null; clearSess();
   goReplace('#/result');
 }
 function finishPractice() {
@@ -1523,13 +1594,13 @@ function finishPractice() {
     const ok = ui.right === true || ui.selfOk === true;
     if (ok) right++; else { wrong++; wrongQ.push(qid); }
   });
-  if (!total) { toast('还没做题呢'); return; }
+  if (!total) { clearSess(); toast('还没做题呢'); return; }
   RESULT = {
     mode: 'practice', bankName: s.bankName, total: total, right: right, wrong: wrong,
     score: Math.round(right / total * 100), time: Date.now() - s.start, wrongQ: wrongQ, list: s.list.slice()
   };
   clearTick();
-  SESS = null;
+  SESS = null; clearSess();
   goReplace('#/result');
 }
 
@@ -1791,8 +1862,27 @@ const ACT = {
   },
   exitPractice: () => {
     if (!SESS) { go('#/home'); return; }
-    if (!confirm('退出本次练习？已作答的记录会保留。')) return;
+    if (!confirm('先歇一会儿？进度会存下来，下次点「继续」就能回到第 ' + (SESS.idx + 1) + ' 题。')) return;
+    persistSess();
     clearTick(); SESS = null; go('#/home');
+  },
+  resumeSess: () => {
+    const d = readSess();
+    if (!d) { toast('没有未完成的练习'); render(); return; }
+    const list = d.list.filter(id => QMAP[id]);
+    if (!list.length) { clearSess(); toast('题库已变动，没法继续了'); render(); return; }
+    SESS = {
+      mode: d.mode, bankId: d.bankId, bankName: d.bankName, list: list,
+      idx: Math.min(d.idx || 0, list.length - 1), ui: d.ui || {},
+      start: Date.now() - (d.elapsed || 0), limit: d.limit || 0, submitted: false
+    };
+    RESULT = null;
+    go('#/practice'); startTick();
+    toast('接着上次，第 ' + (SESS.idx + 1) + ' 题');
+  },
+  dropSess: () => {
+    if (!confirm('清掉这次未完成的练习？题目和答题记录都还在，只是不再显示「继续」。')) return;
+    clearSess(); render(); toast('已清掉');
   },
   submitExam: () => {
     if (!SESS) return;
@@ -2019,6 +2109,7 @@ function render() {
   app.className = 'app' + (hideTab ? ' full' : '');
   app.innerHTML = html;
   renderTabbar(active, hideTab);
+  if (page === 'practice') persistSess();
 }
 
 /* ---------- 事件 ---------- */
