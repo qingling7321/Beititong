@@ -605,6 +605,18 @@ function splitBlocks(text) {
   return blocks;
 }
 
+/** 答案列是否全为 0/1（判断题常见：1=正确 0=错误） */
+function answerColBinary(R, from, j) {
+  let n = 0, bin = 0;
+  for (let i = from; i < R.length; i++) {
+    const v = normCell((R[i] || [])[j]);
+    if (!v) continue;
+    n++;
+    if (/^[01](\.0+)?$/.test(v)) bin++;
+  }
+  return n >= 3 && bin === n;
+}
+
 function normAnswer(rawA, options) {
   let s = String(rawA || '').trim();
   if (!s) return '';
@@ -640,6 +652,10 @@ function buildQuestion(o) {
   let answer = normAnswer(o.answer, options);
   let typeRaw = String(o.typeRaw || '');
   let type;
+  // 判断题 0/1 答案：1=正确、0=错误（表头写「答案(正确用1表示…)」或无选项的判断题）
+  if (!options.length && (o.judgeHint || /判断/.test(typeRaw)) && /^[01](\.0+)?$/.test(answer)) {
+    answer = answer.charAt(0) === '1' ? '对' : '错';
+  }
 
   if (/多选|多项/.test(typeRaw)) type = 'multi';
   else if (/判断/.test(typeRaw)) type = 'judge';
@@ -649,6 +665,7 @@ function buildQuestion(o) {
     if (isJudgeOptions(options)) type = 'judge';
     else type = answer.replace(/[^A-H]/g, '').length > 1 ? 'multi' : 'single';
   } else if (/^[对错]$/.test(answer)) type = 'judge';
+  else if (o.judgeHint) type = 'judge';
   else type = 'fill';
 
   // 判断题：选项是"正确/错误"，答案统一成选项字母
@@ -817,6 +834,12 @@ function parseAOA(rows) {
       if ((mm = c.match(/^([1-9])\s*(?:选项|选择项|备选项|项)$/))) { cand['o' + 'ABCDEFGHI'.charAt(+mm[1] - 1)] = j; return; }
       if ((mm = c.match(/^([一二三四五六])\s*(?:选项|选择项|备选项)$/))) { cand['o' + 'ABCDEF'.charAt('一二三四五六'.indexOf(mm[1]))] = j; return; }
       if (/^(正确答案|参考答案|标准答案|答案|answer)$/i.test(c)) cand.answer = j;
+      // 带括号说明的答案表头："答案(正确用1表示，错误用0表示)"、"答案（1对0错）"
+      else if ((mm = c.match(/^(?:(?:正确|参考|标准|本题)?答案)\s*[（(\[【]([^）)\]】]{1,30})[）)\]】]?$/))) {
+        cand.answer = j;
+        const hint = mm[1];
+        if (/1[^0-9]{0,4}(?:正确|对|√|✓)|(?:正确|对|√|✓)[^0-9]{0,4}1|0[^0-9]{0,4}(?:错误|错|×|✗)|(?:错误|错|×|✗)[^0-9]{0,4}0|1\s*[为是]\s*[对正√]/.test(hint)) cand.judgeBinary = true;
+      }
       else if (/题干|题目|问题|试题|题目内容|题干内容|question/i.test(c) && !/选项/.test(c)) cand.stem = j;
       else if (/^选项$/.test(c)) cand.all = j;
       else if (/解析|答案解析|试题解析|说明|备注|解释|analysis/i.test(c)) cand.analysis = j;
@@ -844,6 +867,11 @@ function parseAOA(rows) {
     const s0 = colStats(R, head + 1).filter(x => x.j === map.stem)[0];
     if (s0 && s0.num > 0.6) { const fix = inferMap(R, head + 1); map.stem = fix.stem; if (map.answer === undefined) map.answer = fix.answer; }
   }
+
+  // 判断题 0/1：表头里有说明，或答案整列都是 0/1
+  let judgeHint = false;
+  if (map.judgeBinary) judgeHint = true;
+  else if (map.answer !== undefined && map.answer !== map.stem) judgeHint = answerColBinary(R, head + 1, map.answer);
 
   const out = [];
   for (let i = head + 1; i < R.length; i++) {
@@ -873,7 +901,8 @@ function parseAOA(rows) {
       options: options,
       answer: normCell(ansRaw),
       analysis: map.analysis !== undefined ? String(r[map.analysis] || '').trim() : '',
-      typeRaw: map.type !== undefined ? normCell(r[map.type]) : ''
+      typeRaw: map.type !== undefined ? normCell(r[map.type]) : '',
+      judgeHint: judgeHint
     });
     if (q) out.push(q);
   }
@@ -1178,7 +1207,7 @@ function vImport() {
     '· 答案行写 <span class="kbd">答案：A</span>，解析行写 <span class="kbd">解析：……</span><br>' +
     '· Excel 表头识别：题干 / A / B / C / D / 答案 / 解析（顺序随意）<br>' +
     '· 也可以直接在 Excel 里选中表格区域复制，粘到上面（列要对应）<br>' +
-    '· 判断题答案写 对 / 错、√ / × 都能识别<br>' +
+    '· 判断题答案写 对 / 错、√ / ×、1 / 0（1=正确 0=错误）都能识别<br>' +
     '· 扫描版 PDF 没有文字层，需先 OCR 转文字</div></div></div>' +
     '</div>';
 }
@@ -1291,7 +1320,7 @@ function vPractice() {
     else if (q.options.length >= 2) {
       ansText = q.options.filter(o => String(q.answer).indexOf(o.k) >= 0).map(o => o.k + '. ' + esc(o.t)).join('<br>');
       if (!ansText) ansText = esc(q.answer || '未收录');
-    } else ansText = esc(q.answer === '对' ? '正确' : q.answer === '错' ? '错误' : (q.answer || '未收录'));
+    } else ansText = esc(q.answer === '对' ? '✔ 正确' : q.answer === '错' ? '✘ 错误' : (q.answer || '未收录'));
     panel = '<div class="' + cls + '"><div class="ans-h">' + icon + ' ' + head + '</div><div class="ans-b">' + ansText + '</div>' +
       (q.analysis ? '<div class="ans-split"></div><div class="ans-b"><span class="lb">解析</span>' + esc(q.analysis) + '</div>' : '') +
       '</div>';
@@ -1496,7 +1525,7 @@ function vMe() {
     '<b style="color:var(--t1)">安卓</b>：用 Chrome / 夸克 / 系统浏览器打开 → 右上角菜单 →「添加到主屏幕」或「安装应用」。<br><br>' +
     '装到桌面后就是一个独立图标，打开几乎没有浏览器边框，题库和进度都还在。</div></div></div>' +
     '<div class="sec"><div class="card"><div class="note">所有题目和做题记录只保存在这台设备的浏览器里，不上传任何服务器。换手机或清理浏览器数据会丢失，重要题库请定期用上面的「导出全部数据」备份。</div></div></div>' +
-    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.5 · 文档一键生成题库</div>' +
+    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.6 · 文档一键生成题库</div>' +
     '</div>';
 }
 
