@@ -307,6 +307,12 @@ a{color:var(--primary);text-decoration:none}
 .wq .body{flex:1;min-width:0}
 .wq .txt{font-size:14px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .wq .meta{font-size:11.5px;color:var(--t3);margin-top:5px}
+.wq.wq-go{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.wq.wq-go:active{opacity:.62}
+.wq .wq-go-t{flex:none;align-self:center;font-size:12px;font-weight:650;color:var(--primary);white-space:nowrap}
+.wb-bank-btn{flex:none;margin-left:10px;font-size:12.5px;font-weight:650;color:var(--primary-d);background:var(--primary-l);
+  border:0;border-radius:9px;padding:7px 11px;line-height:1.15;white-space:nowrap}
+.wb-bank-btn:active{transform:scale(.96);opacity:.85}
 
 .score-ring{width:132px;height:132px;margin:0 auto;position:relative}
 .score-ring svg{transform:rotate(-90deg)}
@@ -1432,16 +1438,28 @@ function favList() {
 function vWrong() {
   const isFav = WRONG_TAB === 'fav';
   const list = isFav ? favList() : wrongList();
-  const byBank = {};
-  list.forEach(x => { (byBank[x.bank.name] = byBank[x.bank.name] || []).push(x); });
+  const groups = [];
+  const gmap = {};
+  list.forEach(x => {
+    const gid = x.bank.id || ('name:' + x.bank.name);
+    let g = gmap[gid];
+    if (!g) { g = gmap[gid] = { gid: gid, name: x.bank.name, items: [] }; groups.push(g); }
+    g.items.push(x);
+  });
+  const actBank = isFav ? 'practiceFavBank' : 'practiceWrongBank';
+  const actOne = isFav ? 'practiceFavOne' : 'practiceWrongOne';
+  const unit = isFav ? '收藏' : '错题';
   let body = '';
-  Object.keys(byBank).forEach(name => {
-    const arr = byBank[name];
-    body += '<div class="sec"><div class="sec-h"><div class="sec-t">' + esc(name) + '</div><div class="sec-s">' + arr.length + ' 题</div></div><div class="card">' +
-      arr.slice(0, 30).map((x, i) => '<div class="wq"><div class="idx"' + (isFav ? ' style="background:var(--amber-l);color:var(--amber)"' : '') + '>' + (i + 1) + '</div><div class="body">' +
+  groups.forEach(g => {
+    const arr = g.items;
+    body += '<div class="sec"><div class="sec-h" style="align-items:center">' +
+      '<div class="sec-t" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(g.name) + ' <span class="sec-s" style="font-weight:400">' + arr.length + ' 题</span></div>' +
+      '<button class="wb-bank-btn" data-act="' + actBank + '" data-gid="' + esc(g.gid) + '">单独练这 ' + arr.length + ' 题</button></div><div class="card">' +
+      arr.slice(0, 30).map((x, i) => '<div class="wq wq-go" data-act="' + actOne + '" data-qid="' + esc(x.qid) + '"><div class="idx"' + (isFav ? ' style="background:var(--amber-l);color:var(--amber)"' : '') + '>' + (i + 1) + '</div><div class="body">' +
         '<div class="txt">' + esc(x.q.stem) + '</div>' +
-        '<div class="meta">' + (isFav ? TYPE_LABEL[x.q.type] + '题' : '错 ' + x.p.w + ' 次' + (x.p.r ? ' · 对 ' + x.p.r + ' 次' : '')) + '</div></div></div>').join('') +
-      (arr.length > 30 ? '<div class="note" style="padding-top:10px">仅展示前 30 道，练习时会包含全部</div>' : '') +
+        '<div class="meta">' + (isFav ? TYPE_LABEL[x.q.type] + '题' : '错 ' + x.p.w + ' 次' + (x.p.r ? ' · 对 ' + x.p.r + ' 次' : '')) + '</div></div>' +
+        '<div class="wq-go-t">做这题 ›</div></div>').join('') +
+      (arr.length > 30 ? '<div class="note" style="padding-top:10px">仅展示前 30 道，点上方「单独练这 ' + arr.length + ' 题」会包含该题库全部' + unit + '</div>' : '') +
       '</div></div>';
   });
   const emptyBox = isFav
@@ -1458,7 +1476,8 @@ function vWrong() {
       '<div class="card" style="margin-top:12px;display:flex;align-items:center;gap:14px">' +
       '<div style="width:46px;height:46px;border-radius:14px;' + (isFav ? 'background:var(--amber-l);color:var(--amber)' : 'background:var(--red-l);color:var(--red)') + ';display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700">' + list.length + '</div>' +
       '<div style="flex:1"><div style="font-size:14.5px;font-weight:650">' + (isFav ? '收藏的题目' : '待巩固的错题') + '</div><div class="note">' + (isFav ? '随时可以集中重刷' : '答对一次后自动移出错题本') + '</div></div></div>' +
-      '<button class="btn btn-primary" data-act="' + (isFav ? 'practiceFav' : 'practiceWrong') + '" style="margin-top:12px">开始练习这 ' + list.length + ' 道题</button>' + body
+      '<button class="btn btn-primary" data-act="' + (isFav ? 'practiceFav' : 'practiceWrong') + '" style="margin-top:12px">全部一起练（' + list.length + ' 题）</button>' +
+      '<div class="note" style="padding:9px 2px 0">下面按题库分组：点「单独练这 N 题」只练这个题库的' + unit + '；点某一行只练那一道题。</div>' + body
       : emptyBox) +
     '</div>';
 }
@@ -1546,7 +1565,7 @@ function vMe() {
     '<b style="color:var(--t1)">安卓</b>：用 Chrome / 夸克 / 系统浏览器打开 → 右上角菜单 →「添加到主屏幕」或「安装应用」。<br><br>' +
     '装到桌面后就是一个独立图标，打开几乎没有浏览器边框，题库和进度都还在。</div></div></div>' +
     '<div class="sec"><div class="card"><div class="note">所有题目和做题记录只保存在这台设备的浏览器里，不上传任何服务器。换手机或清理浏览器数据会丢失，重要题库请定期用上面的「导出全部数据」备份。</div></div></div>' +
-    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.7 · 文档一键生成题库</div>' +
+    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.8 · 文档一键生成题库</div>' +
     '</div>';
 }
 
@@ -2284,6 +2303,30 @@ const ACT = {
     const list = wrongList().map(x => x.qid);
     if (!list.length) { toast('没有错题'); return; }
     startSession('__all', 'random', shuffle(list), '错题练习');
+  },
+  practiceWrongBank: el => {
+    const gid = el.dataset.gid || '';
+    const arr = wrongList().filter(x => (x.bank.id || ('name:' + x.bank.name)) === gid);
+    if (!arr.length) { toast('这个题库的错题已经清空了'); return; }
+    startSession('__all', 'random', shuffle(arr.map(x => x.qid)), '错题练习 · ' + arr[0].bank.name);
+  },
+  practiceWrongOne: el => {
+    const qid = el.dataset.qid || '';
+    const x = wrongList().filter(y => y.qid === qid)[0];
+    if (!x) { toast('这道错题已经不在错题本里了'); return; }
+    startSession('__all', 'order', [qid], '错题单练 · ' + x.bank.name);
+  },
+  practiceFavBank: el => {
+    const gid = el.dataset.gid || '';
+    const arr = favList().filter(x => (x.bank.id || ('name:' + x.bank.name)) === gid);
+    if (!arr.length) { toast('这个题库没有收藏的题了'); return; }
+    startSession('__all', 'random', shuffle(arr.map(x => x.qid)), '收藏练习 · ' + arr[0].bank.name);
+  },
+  practiceFavOne: el => {
+    const qid = el.dataset.qid || '';
+    const x = favList().filter(y => y.qid === qid)[0];
+    if (!x) { toast('这道收藏题已经不在了'); return; }
+    startSession('__all', 'order', [qid], '收藏单练 · ' + x.bank.name);
   },
   clearWrong: () => {
     if (!confirm('清空错题本？只影响错题记录，不影响题目本身。')) return;
