@@ -313,6 +313,12 @@ a{color:var(--primary);text-decoration:none}
 .wb-bank-btn{flex:none;margin-left:10px;font-size:12.5px;font-weight:650;color:var(--primary-d);background:var(--primary-l);
   border:0;border-radius:9px;padding:7px 11px;line-height:1.15;white-space:nowrap}
 .wb-bank-btn:active{transform:scale(.96);opacity:.85}
+.rec-row{cursor:pointer;-webkit-tap-highlight-color:transparent;gap:10px}
+.rec-row:active{opacity:.62}
+.rec-l1{display:flex;align-items:center;gap:7px;min-width:0}
+.rec-l1 .tag{flex:none;white-space:nowrap;max-width:56%;overflow:hidden;text-overflow:ellipsis}
+.rec-bank{font-size:13.5px;font-weight:600;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.rec-sc{flex:none;font-size:15px;font-weight:700;white-space:nowrap}
 
 .score-ring{width:132px;height:132px;margin:0 auto;position:relative}
 .score-ring svg{transform:rotate(-90deg)}
@@ -470,10 +476,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const greet = () => { const h = new Date().getHours(); return h < 6 ? '夜深了' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'; };
 
 /* ---------- 存储 ---------- */
-const K = { banks: 'bt.banks.v1', prog: 'bt.prog.v1', daily: 'bt.daily.v1', exams: 'bt.exams.v1', set: 'bt.set.v1', sess: 'bt.sess.v1', sessList: 'bt.sess.v2' };
+const K = { banks: 'bt.banks.v1', prog: 'bt.prog.v1', daily: 'bt.daily.v1', exams: 'bt.exams.v1', hist: 'bt.hist.v1', set: 'bt.set.v1', sess: 'bt.sess.v1', sessList: 'bt.sess.v2' };
 const DEF_AI = { on: false, base: 'https://api.deepseek.com/v1', model: 'deepseek-chat', key: '' };
 const DEF_SET = { fs: 16, autoNext: false, ai: Object.assign({}, DEF_AI) };
-const S = { banks: [], prog: {}, daily: {}, exams: [], set: Object.assign({}, DEF_SET) };
+const S = { banks: [], prog: {}, daily: {}, exams: [], hist: [], set: Object.assign({}, DEF_SET) };
+const HIST_CAP = 40;
 let QMAP = {};
 
 function loadAll() {
@@ -482,6 +489,16 @@ function loadAll() {
     const p = JSON.parse(localStorage.getItem(K.prog) || 'null'); if (p && typeof p === 'object') S.prog = p;
     const d = JSON.parse(localStorage.getItem(K.daily) || 'null'); if (d && typeof d === 'object') S.daily = d;
     const e = JSON.parse(localStorage.getItem(K.exams) || 'null'); if (Array.isArray(e)) S.exams = e;
+    const h = JSON.parse(localStorage.getItem(K.hist) || 'null'); if (Array.isArray(h)) S.hist = h;
+    // 老版本只有「考试记录」，第一次升级时搬进成绩记录
+    if (!S.hist.length && S.exams.length) {
+      S.hist = S.exams.map((x, i) => ({
+        id: 'old' + i + '_' + (x.t || 0), t: x.t || 0, kind: 'exam', mode: 'exam', label: '模拟考试',
+        bank: x.bank || '', total: x.total || 0, right: x.right || 0, wrong: Math.max(0, (x.total || 0) - (x.right || 0)),
+        score: x.score || 0, time: x.time || 0, wrongQ: [], list: []
+      }));
+      try { localStorage.setItem(K.hist, JSON.stringify(S.hist)); } catch (e2) { }
+    }
     const st = JSON.parse(localStorage.getItem(K.set) || 'null');
     if (st && typeof st === 'object') {
       S.set = Object.assign({}, DEF_SET, st);
@@ -1482,6 +1499,66 @@ function vWrong() {
     '</div>';
 }
 
+/* 成绩记录页：做完的练习和考试都留在这里，随时回看 */
+let HIST_TAB = 'all';
+function vHistory() {
+  const all = S.hist || [];
+  const list = HIST_TAB === 'exam' ? all.filter(r => r.kind === 'exam') : HIST_TAB === 'practice' ? all.filter(r => r.kind === 'practice') : all;
+  const nExam = all.filter(r => r.kind === 'exam').length;
+  const nPrac = all.length - nExam;
+  const seg = '<div class="seg">' +
+    '<button class="' + (HIST_TAB === 'all' ? 'on' : '') + '" data-act="tabHist" data-t="all">全部 ' + all.length + '</button>' +
+    '<button class="' + (HIST_TAB === 'exam' ? 'on' : '') + '" data-act="tabHist" data-t="exam">考试 ' + nExam + '</button>' +
+    '<button class="' + (HIST_TAB === 'practice' ? 'on' : '') + '" data-act="tabHist" data-t="practice">练习 ' + nPrac + '</button>' +
+    '</div>';
+  const body = list.length
+    ? '<div class="card" style="margin-top:12px">' + list.map(recRowHTML).join('') + '</div>' +
+      '<div class="note" style="padding:10px 2px 0">点任意一条即可回看成绩和错题；最多保留最近 ' + HIST_CAP + ' 条，做完练习或考试会自动存进来。</div>'
+    : (all.length
+      ? '<div class="empty"><div class="ico">📊</div><h3>这个分类还没有记录</h3><p>换个分类看看。</p></div>'
+      : '<div class="empty"><div class="ico">📊</div><h3>还没有成绩记录</h3><p>做完一次练习或考试，成绩会自动存在这里，<br>随时可以回来查看。</p></div>');
+  return '' +
+    '<div class="topbar"><button class="tb-btn" data-act="back">‹</button><div class="tb-title">成绩记录</div>' +
+    (all.length ? '<button class="tb-act" data-act="clearHist">清空</button>' : '<div style="width:38px"></div>') + '</div>' +
+    '<div class="view">' + seg + body + '</div>';
+}
+
+function vRecord(id) {
+  const r = (S.hist || []).find(x => x.id === id);
+  const top = '<div class="topbar"><button class="tb-btn" data-act="goHistory">‹</button><div class="tb-title">' + (r && r.kind === 'exam' ? '考试详情' : '练习详情') + '</div><div style="width:38px"></div></div>';
+  if (!r) {
+    return top + '<div class="view"><div class="empty"><div class="ico">📊</div><h3>没有找到这条记录</h3><p>可能已经被清空了。</p>' +
+      '<button class="btn btn-primary btn-sm" style="margin-top:16px;width:auto;padding:0 22px;margin-left:auto;margin-right:auto" data-act="goHistory">返回成绩记录</button></div></div>';
+  }
+  const acc = r.score;
+  const color = acc >= 85 ? 'var(--green)' : acc >= 60 ? 'var(--amber)' : 'var(--red)';
+  const C = 2 * Math.PI * 56;
+  const off = C * (1 - acc / 100);
+  const aliveList = (r.list || []).filter(qid => QMAP[qid]);
+  const aliveWrong = (r.wrongQ || []).filter(qid => QMAP[qid]);
+  return '' +
+    top +
+    '<div class="view">' +
+    '<div class="card" style="text-align:center;padding:22px 16px">' +
+    '<div class="score-ring"><svg width="132" height="132">' +
+    '<circle cx="66" cy="66" r="56" stroke="var(--line)" stroke-width="11" fill="none"></circle>' +
+    '<circle cx="66" cy="66" r="56" stroke="' + color + '" stroke-width="11" fill="none" stroke-linecap="round" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '"></circle>' +
+    '</svg><div class="mid"><b style="color:' + color + '">' + acc + '</b><span>' + (r.kind === 'exam' ? '分' : '正确率 %') + '</span></div></div>' +
+    '<div style="margin-top:14px;font-size:14px;color:var(--t2)">' + esc(r.bank || r.label) + '</div>' +
+    '<div class="note" style="margin-top:4px">' + esc(r.label) + ' · ' + fmtWhen(r.t) + '</div>' +
+    '<div style="display:flex;justify-content:center;gap:26px;margin-top:16px">' +
+    '<div><div style="font-size:19px;font-weight:700;color:var(--green)">' + r.right + '</div><div style="font-size:11.5px;color:var(--t3)">答对</div></div>' +
+    '<div><div style="font-size:19px;font-weight:700;color:var(--red)">' + r.wrong + '</div><div style="font-size:11.5px;color:var(--t3)">答错</div></div>' +
+    '<div><div style="font-size:19px;font-weight:700">' + fmtDur(r.time) + '</div><div style="font-size:11.5px;color:var(--t3)">用时</div></div>' +
+    '</div></div>' +
+    recWrongHTML(r) +
+    '<div style="margin-top:18px;display:flex;flex-direction:column;gap:10px">' +
+    (aliveWrong.length ? '<button class="btn btn-primary" data-act="retryRecWrong" data-id="' + esc(r.id) + '">只练这 ' + aliveWrong.length + ' 道错题</button>' : '') +
+    (aliveList.length ? '<button class="btn btn-line" data-act="againRec" data-id="' + esc(r.id) + '">再练一遍（' + aliveList.length + ' 题）</button>' : '') +
+    '<button class="btn btn-line" data-act="goHistory">返回成绩记录</button>' +
+    '</div></div>';
+}
+
 function vStats() {
   const st = calcStats();
   const days = [];
@@ -1513,9 +1590,8 @@ function vStats() {
     '<div class="sec"><div class="sec-h"><div class="sec-t">最近 7 天</div><div class="sec-s">做题量</div></div>' +
     '<div class="card"><div class="chart">' + bars + '</div></div></div>' +
     (S.banks.length ? '<div class="sec"><div class="sec-h"><div class="sec-t">各题库掌握度</div><div class="sec-s">答对即算掌握</div></div><div class="card">' + bankRows + '</div></div>' : '') +
-    (S.exams.length ? '<div class="sec"><div class="sec-h"><div class="sec-t">最近考试</div></div><div class="card">' +
-      S.exams.slice(0, 5).map(e => '<div class="row"><div class="l" style="font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(e.bank) + '</div>' +
-        '<div class="r" style="font-weight:700;color:' + (e.score >= 60 ? 'var(--green)' : 'var(--red)') + '">' + e.score + ' 分</div></div>').join('') + '</div></div>' : '') +
+    (S.hist.length ? '<div class="sec"><div class="sec-h"><div class="sec-t">成绩记录</div><div class="sec-s" data-act="goHistory" style="color:var(--primary)">全部 ' + S.hist.length + ' 条 ›</div></div><div class="card">' +
+      S.hist.slice(0, 5).map(recRowHTML).join('') + '</div></div>' : '') +
     '</div>';
 }
 
@@ -1535,6 +1611,10 @@ function vMe() {
     '<div class="sec"><div class="sec-h"><div class="sec-t">继续做题</div><div class="sec-s">退出也不会丢进度</div></div><div class="card">' +
     '<div class="row" data-act="goResume"><div class="i">📌</div><div class="l">未完成的练习</div><div class="r">' +
     (resumeList().length ? resumeList().length + ' 条待继续 ›' : '暂无') + '</div></div>' +
+    '</div></div>' +
+    '<div class="sec"><div class="sec-h"><div class="sec-t">成绩记录</div><div class="sec-s">做完的练习和考试都存着，随时回看</div></div><div class="card">' +
+    '<div class="row" data-act="goHistory"><div class="i">📊</div><div class="l">查看成绩记录</div><div class="r">' +
+    (S.hist.length ? S.hist.length + ' 条 ›' : '暂无') + '</div></div>' +
     '</div></div>' +
     '<div class="sec"><div class="sec-h"><div class="sec-t">AI 解析</div><div class="sec-s">看不懂的题让 AI 讲</div></div><div class="card">' +
     '<div class="row" data-act="goAi"><div class="i">🤖</div><div class="l">AI 模型设置</div><div class="r">' +
@@ -1565,7 +1645,7 @@ function vMe() {
     '<b style="color:var(--t1)">安卓</b>：用 Chrome / 夸克 / 系统浏览器打开 → 右上角菜单 →「添加到主屏幕」或「安装应用」。<br><br>' +
     '装到桌面后就是一个独立图标，打开几乎没有浏览器边框，题库和进度都还在。</div></div></div>' +
     '<div class="sec"><div class="card"><div class="note">所有题目和做题记录只保存在这台设备的浏览器里，不上传任何服务器。换手机或清理浏览器数据会丢失，重要题库请定期用上面的「导出全部数据」备份。</div></div></div>' +
-    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.8 · 文档一键生成题库</div>' +
+    '<div style="text-align:center;color:var(--t3);font-size:11.5px;padding:22px 0 8px">背题通 v1.9 · 文档一键生成题库</div>' +
     '</div>';
 }
 
@@ -1775,6 +1855,65 @@ function timeAgo(t) {
   return (d.getMonth() + 1) + '月' + d.getDate() + '日';
 }
 
+/* =========================================================
+   成绩记录：做完的练习 / 考试都存下来，随时回看
+   ========================================================= */
+function fmtWhen(t) {
+  if (!t) return '';
+  const d = new Date(t), now = new Date();
+  const hm = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  if (d.toDateString() === now.toDateString()) return '今天 ' + hm;
+  const y = new Date(now.getTime() - 864e5);
+  if (d.toDateString() === y.toDateString()) return '昨天 ' + hm;
+  const yr = d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + '年';
+  return yr + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm;
+}
+function recLabel(s) {
+  const m = { memorize: '背题模式', order: '顺序练习', random: '随机练习', exam: '模拟考试' }[s.mode] || '练习';
+  return (s.tag && s.tag !== '重练') ? s.tag : m;
+}
+function recScoreText(r) { return r.kind === 'exam' ? r.score + ' 分' : r.score + '%'; }
+function recScoreColor(r) {
+  if (r.kind === 'exam') return r.score >= 60 ? 'var(--green)' : 'var(--red)';
+  return r.score >= 85 ? 'var(--green)' : r.score >= 60 ? 'var(--amber)' : 'var(--red)';
+}
+function addHistory(rec) {
+  const item = {
+    id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    t: Date.now(), kind: rec.kind, mode: rec.mode, label: rec.label, bank: rec.bank || '',
+    total: rec.total, right: rec.right, wrong: rec.wrong, score: rec.score, time: rec.time || 0,
+    wrongQ: (rec.wrongQ || []).slice(0, 300), list: (rec.list || []).slice(0, 500)
+  };
+  S.hist.unshift(item);
+  S.hist = S.hist.slice(0, HIST_CAP);
+  save('hist');
+  return item.id;
+}
+function recRowHTML(r) {
+  return '<div class="row rec-row" data-act="openRec" data-id="' + esc(r.id) + '">' +
+    '<div style="flex:1;min-width:0">' +
+    '<div class="rec-l1"><span class="tag' + (r.kind === 'exam' ? '' : ' gray') + '">' + esc(r.label) + '</span>' +
+    '<span class="rec-bank">' + esc(r.bank || '') + '</span></div>' +
+    '<div class="note" style="margin-top:4px">' + fmtWhen(r.t) + ' · ' + r.total + ' 题 · 对 ' + r.right + ' 错 ' + r.wrong + ' · 用时 ' + fmtDur(r.time) + '</div>' +
+    '</div>' +
+    '<div class="rec-sc" style="color:' + recScoreColor(r) + '">' + recScoreText(r) + ' ›</div></div>';
+}
+function recWrongHTML(rec) {
+  const arr = (rec.wrongQ || []).filter(qid => QMAP[qid]);
+  if (!arr.length) return '';
+  const inner = arr.map((qid, i) => {
+    const q = QMAP[qid].q;
+    const ansText = q.type === 'fill' ? esc(q.answer) : (q.options.length ? q.options.filter(o => String(q.answer).indexOf(o.k) >= 0).map(o => o.k + '. ' + esc(o.t)).join('；') : esc(q.answer));
+    return '<div class="wq"><div class="idx">' + (i + 1) + '</div><div class="body">' +
+      '<div class="txt" style="-webkit-line-clamp:4">' + esc(q.stem) + '</div>' +
+      '<div class="meta" style="margin-top:6px;color:var(--green)">答案：' + ansText + '</div>' +
+      (q.analysis ? '<div class="meta">解析：' + esc(q.analysis) + '</div>' : '') +
+      '</div></div>';
+  }).join('');
+  return '<div class="sec"><div class="sec-h"><div class="sec-t">错题回顾</div><div class="sec-s">' + arr.length + ' 题</div></div>' +
+    '<div class="card">' + inner + '</div></div>';
+}
+
 function resumeList() {
   return readSessAll().filter(d => (sessAnswered(d) || d.idx || d.mode === 'exam') && d.list.some(id => QMAP[id]));
 }
@@ -1884,11 +2023,17 @@ function submitExam(auto) {
     score: Math.round(right / s.list.length * 100), time: Date.now() - s.start,
     wrongQ: wrongQ, list: s.list.slice()
   };
+  RESULT.recId = addHistory({
+    kind: 'exam', mode: 'exam', label: (s.tag && s.tag !== '重练') ? s.tag : '模拟考试', bank: s.bankName,
+    total: RESULT.total, right: right, wrong: wrong, score: RESULT.score, time: RESULT.time,
+    wrongQ: wrongQ, list: RESULT.list
+  });
   S.exams.unshift({ t: Date.now(), bank: s.bankName, score: RESULT.score, total: s.list.length, right: right });
   S.exams = S.exams.slice(0, 30);
   save('exams');
   clearTick();
-  SESS = null; clearSess();
+  const _sid = s.sid;
+  SESS = null; clearSess(); dropSess(_sid);
   goReplace('#/result');
 }
 function finishPractice() {
@@ -1907,8 +2052,14 @@ function finishPractice() {
     mode: 'practice', bankName: s.bankName, total: total, right: right, wrong: wrong,
     score: Math.round(right / total * 100), time: Date.now() - s.start, wrongQ: wrongQ, list: s.list.slice()
   };
+  RESULT.recId = addHistory({
+    kind: 'practice', mode: s.mode, label: recLabel(s), bank: s.bankName,
+    total: total, right: right, wrong: wrong, score: RESULT.score, time: RESULT.time,
+    wrongQ: wrongQ, list: RESULT.list
+  });
   clearTick();
-  SESS = null; clearSess();
+  const _sid = s.sid;
+  SESS = null; clearSess(); dropSess(_sid);
   goReplace('#/result');
 }
 
@@ -2042,7 +2193,7 @@ const ACT = {
         ui.picked = [k];
       }
       render();
-      if (q.type !== 'multi') setTimeout(() => { if (SESS && SESS.list[SESS.idx] === qid) ACT.next(true); }, 220);
+      if (q.type !== 'multi') setTimeout(() => { if (SESS && SESS.list[SESS.idx] === qid && SESS.idx < SESS.list.length - 1) ACT.next(true); }, 220);
       return;
     }
     if (ui.checked) return;
@@ -2193,6 +2344,30 @@ const ACT = {
     clearTick(); SESS = null; go('#/home');
   },
   goResume: () => go('#/resume'),
+  goHistory: () => go('#/history'),
+  tabHist: el => { HIST_TAB = (el && el.dataset.t) || 'all'; render(); },
+  openRec: el => { const id = el && el.dataset ? el.dataset.id : ''; if (id) go('#/record/' + encodeURIComponent(id)); },
+  clearHist: () => {
+    if (!S.hist.length) return;
+    if (!confirm('清空全部成绩记录？（只清成绩历史，不影响题库和错题本）')) return;
+    S.hist = []; save('hist'); render(); toast('已清空成绩记录');
+  },
+  retryRecWrong: el => {
+    const r = S.hist.find(x => x.id === (el && el.dataset.id));
+    if (!r) return;
+    const list = (r.wrongQ || []).filter(qid => QMAP[qid]);
+    if (!list.length) { toast('这些题目已经不在题库里了'); return; }
+    RESULT = null;
+    startSession('__all', 'random', list, '错题练习 · ' + (r.bank || r.label));
+  },
+  againRec: el => {
+    const r = S.hist.find(x => x.id === (el && el.dataset.id));
+    if (!r) return;
+    const list = (r.list || []).filter(qid => QMAP[qid]);
+    if (!list.length) { toast('这些题目已经不在题库里了'); return; }
+    RESULT = null;
+    startSession('__all', r.kind === 'exam' ? 'exam' : 'order', list, '重练');
+  },
   resumeSess: el => {
     const sid = el && el.dataset ? el.dataset.sid : '';
     const all = resumeList();
@@ -2373,13 +2548,13 @@ const ACT = {
     window.BTAndroid.checkUpdate();
   },
   exportAll: () => {
-    download('背题通备份-' + todayKey() + '.json', JSON.stringify({ v: 1, at: Date.now(), banks: S.banks, prog: S.prog, daily: S.daily, exams: S.exams, set: S.set }), 'application/json');
+    download('背题通备份-' + todayKey() + '.json', JSON.stringify({ v: 1, at: Date.now(), banks: S.banks, prog: S.prog, daily: S.daily, exams: S.exams, hist: S.hist, set: S.set }), 'application/json');
     toast('已导出，收好这个文件');
   },
   importAll: () => $('#jsonInput').click(),
   resetAll: () => {
     if (!confirm('清空所有题库和记录？此操作不可撤销，建议先导出备份。')) return;
-    S.banks = []; S.prog = {}; S.daily = {}; S.exams = [];
+    S.banks = []; S.prog = {}; S.daily = {}; S.exams = []; S.hist = [];
     Object.keys(K).forEach(k => save(k));
     rebuildMap(); render(); toast('已清空');
   },
@@ -2555,6 +2730,8 @@ function render() {
   else if (page === 'result') { html = vResult(); hideTab = true; }
   else if (page === 'wrong') { html = vWrong(); active = 'wrong'; }
   else if (page === 'resume') { html = vResume(); hideTab = true; }
+  else if (page === 'history') { html = vHistory(); hideTab = true; }
+  else if (page === 'record') { html = vRecord(decodeURIComponent(seg[1] || '')); hideTab = true; }
   else if (page === 'ai') { html = vAi(); hideTab = true; }
   else if (page === 'stats') { html = vStats(); active = 'stats'; }
   else if (page === 'me') { html = vMe(); active = 'me'; }
@@ -2638,8 +2815,14 @@ $('#jsonInput').addEventListener('change', async e => {
     S.prog = data.prog || {};
     S.daily = data.daily || {};
     S.exams = data.exams || [];
+    if (Array.isArray(data.hist)) S.hist = data.hist;
+    else S.hist = (data.exams || []).map((x, i) => ({
+      id: 'old' + i + '_' + (x.t || 0), t: x.t || 0, kind: 'exam', mode: 'exam', label: '模拟考试',
+      bank: x.bank || '', total: x.total || 0, right: x.right || 0, wrong: Math.max(0, (x.total || 0) - (x.right || 0)),
+      score: x.score || 0, time: x.time || 0, wrongQ: [], list: []
+    }));
     S.set = Object.assign({}, DEF_SET, data.set || {});
-    ['banks', 'prog', 'daily', 'exams', 'set'].forEach(save);
+    ['banks', 'prog', 'daily', 'exams', 'hist', 'set'].forEach(save);
     rebuildMap(); applyFont(); render();
     toast('恢复成功');
   } catch (err) { toast('恢复失败：' + err.message); }
